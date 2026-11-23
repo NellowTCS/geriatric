@@ -1,7 +1,7 @@
 [project]
 name = "geriatric"
 version = "0.1.0"
-description = "Add your description here"
+description = "guesses how long you coded, with math"
 readme = "README.md"
 authors = [
     { name = "NellowTCS", email = "neeljaiswal23@gmail.com" }
@@ -13,5 +13,5 @@ dependencies = []
 geriatric = "geriatric:main"
 
 [build-system]
-requires = ["uv_build>=0.12.5,<0.13.0"]
+requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
