@@ -12,7 +12,7 @@ The `model.joblib` is a serialized model file. Model selection uses 5-fold CV st
 
 ## Setup
 
-Requires Python 3.12 and uv.
+Requires Python 3.13 and uv.
 
 ```bash
 uv sync

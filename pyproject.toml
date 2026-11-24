@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "NellowTCS", email = "neeljaiswal23@gmail.com" }
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "catboost>=1.2.10",
     "joblib>=1.6.0",

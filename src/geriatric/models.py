@@ -178,7 +178,6 @@ def build_candidates(
             allow_writing_files=False,
             verbose=False,
         ),
-        """Combination that averages"""
         "ensemble": LogMeanEnsemble(
             [
                 (
@@ -283,7 +282,7 @@ def _features_for(
     out = features.copy()
     if model_name in {"ridge", "hist_gbm"}:
         out[list(categorical_columns)] = out[list(categorical_columns)].astype(object)
-    elif model_name == "lightgbm":
+    elif model_name in {"lightgbm", "xgboost"}:
         out[list(categorical_columns)] = out[list(categorical_columns)].astype(
             "category"
         )
