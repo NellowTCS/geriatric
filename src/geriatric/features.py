@@ -50,6 +50,36 @@ BOOL_COLUMNS = (
     "is_forked_from_template",
 )
 
+LOG_COLUMNS = (
+    "num_commits",
+    "active_commit_days",
+    "project_span_days",
+    "lines_added_total",
+    "lines_deleted_total",
+    "lines_of_code",
+    "max_lines_in_one_commit",
+    "num_source_files",
+    "num_dependencies",
+    "asset_size_mb",
+    "readme_word_count",
+    "page_weight_kb",
+    "load_time_ms",
+    "stars",
+    "forks",
+)
+
+MISSING_FLAG_COLUMNS = (
+    "page_weight_kb",
+    "load_time_ms",
+    "num_js_files_loaded",
+    "num_internal_pages",
+    "is_mobile_responsive",
+    "pct_code_in_first_commit",
+    "pct_primary_language",
+    "comment_line_ratio",
+    "avg_file_length",
+)
+
 DERIVED_COLUMNS = (
     "commits_per_active_day",
     "active_days_per_span_day",
@@ -58,7 +88,10 @@ DERIVED_COLUMNS = (
     "loc_per_active_day",
     "files_per_commit",
     "uploaded_at_once",
-)
+    "test_files_per_source_file",
+    "asset_mb_per_100_loc",
+    "readme_words_per_description_word",
+) + LOG_COLUMNS + tuple(f"{column}_missing" for column in MISSING_FLAG_COLUMNS)
 
 
 def _bool_to_float(value: object) -> float:
@@ -109,6 +142,24 @@ def prepare_features(frame: pd.DataFrame) -> pd.DataFrame:
     out["uploaded_at_once"] = (
         (first_commit_share >= 0.8).where(first_commit_share.notna()).astype("float")
     )
+
+    source_files = out["num_source_files"].replace(0, np.nan)
+    loc = out["lines_of_code"].replace(0, np.nan)
+    description_words = out["description_word_count"].replace(0, np.nan)
+
+    out["test_files_per_source_file"] = out["num_test_files"] / source_files
+    out["asset_mb_per_100_loc"] = out["asset_size_mb"] / loc * 100.0
+    out["readme_words_per_description_word"] = (
+        out["readme_word_count"] / description_words
+    )
+
+    for column in LOG_COLUMNS:
+        if column in out.columns:
+            out[f"log_{column}"] = np.log1p(out[column].clip(lower=0))
+
+    for column in MISSING_FLAG_COLUMNS:
+        if column in out.columns:
+            out[f"{column}_missing"] = out[column].isna().astype("float")
 
     if ID_COLUMN in out.columns:
         out = out.drop(columns=[ID_COLUMN])

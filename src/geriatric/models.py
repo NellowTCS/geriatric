@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from catboost import CatBoostRegressor
@@ -128,6 +129,87 @@ def build_candidates(
             allow_writing_files=False,
             verbose=False,
         ),
+        "catboost_d5": CatBoostRegressor(
+            iterations=1600,
+            depth=5,
+            learning_rate=0.05,
+            l2_leaf_reg=5.0,
+            loss_function="RMSE",
+            random_seed=seed,
+            thread_count=4,
+            allow_writing_files=False,
+            verbose=False,
+        ),
+        "catboost_d7": CatBoostRegressor(
+            iterations=1600,
+            depth=7,
+            learning_rate=0.03,
+            l2_leaf_reg=5.0,
+            loss_function="RMSE",
+            random_seed=seed,
+            thread_count=4,
+            allow_writing_files=False,
+            verbose=False,
+        ),
+        "catboost_reg": CatBoostRegressor(
+            iterations=1800,
+            depth=6,
+            learning_rate=0.04,
+            l2_leaf_reg=12.0,
+            random_strength=1.0,
+            loss_function="RMSE",
+            random_seed=seed,
+            thread_count=4,
+            allow_writing_files=False,
+            verbose=False,
+        ),
+        """Combination that averages"""
+        "ensemble": LogMeanEnsemble(
+            [
+                (
+                    "catboost_d7",
+                    CatBoostRegressor(
+                        iterations=1600,
+                        depth=7,
+                        learning_rate=0.03,
+                        l2_leaf_reg=5.0,
+                        loss_function="RMSE",
+                        random_seed=seed,
+                        thread_count=4,
+                        allow_writing_files=False,
+                        verbose=False,
+                    ),
+                ),
+                (
+                    "catboost_reg",
+                    CatBoostRegressor(
+                        iterations=1800,
+                        depth=6,
+                        learning_rate=0.04,
+                        l2_leaf_reg=12.0,
+                        random_strength=1.0,
+                        loss_function="RMSE",
+                        random_seed=seed,
+                        thread_count=4,
+                        allow_writing_files=False,
+                        verbose=False,
+                    ),
+                ),
+                (
+                    "lightgbm",
+                    LGBMRegressor(
+                        n_estimators=600,
+                        learning_rate=0.03,
+                        num_leaves=31,
+                        subsample=0.8,
+                        colsample_bytree=0.8,
+                        random_state=seed,
+                        verbosity=-1,
+                    ),
+                ),
+            ],
+            seed=seed,
+        ),
     }
 
 def _features_for(
@@ -146,6 +228,28 @@ def _features_for(
     else:
         out[list(categorical_columns)] = out[list(categorical_columns)].astype(str)
     return out
+
+
+class LogMeanEnsemble:
+    """Average log-scale predictions"""
+
+    def __init__(self, members: list[tuple[str, object]], seed: int = 42) -> None:
+        self.members = members
+        self.seed = seed
+
+    def fit(self, features: pd.DataFrame, log_y: np.ndarray) -> "LogMeanEnsemble":
+        for name, model in self.members:
+            if name.startswith("catboost"):
+                model.set_params(cat_features=list(CATEGORICAL_COLUMNS))
+            model.fit(_features_for(features, CATEGORICAL_COLUMNS, name), log_y)
+        return self
+
+    def predict(self, features: pd.DataFrame) -> np.ndarray:
+        predictions = [
+            model.predict(_features_for(features, CATEGORICAL_COLUMNS, name))
+            for name, model in self.members
+        ]
+        return np.mean(np.vstack(predictions), axis=0)
 
 
 def evaluate_models(
@@ -183,16 +287,20 @@ def evaluate_models(
         fold_scores: list[float] = []
         for train_index, valid_index in splitter.split(features, strata):
             model = deepcopy(estimator)
-            if name == "catboost":
-                model.set_params(cat_features=list(CATEGORICAL_COLUMNS))
+            if name == "ensemble":
+                model.fit(features.iloc[train_index], log_hours[train_index])
+                predicted_log = model.predict(features.iloc[valid_index])
+            else:
+                if name.startswith("catboost"):
+                    model.set_params(cat_features=list(CATEGORICAL_COLUMNS))
 
-            model.fit(
-                _features_for(features.iloc[train_index], CATEGORICAL_COLUMNS, name),
-                log_hours[train_index],
-            )
-            predicted_log = model.predict(
-                _features_for(features.iloc[valid_index], CATEGORICAL_COLUMNS, name)
-            )
+                model.fit(
+                    _features_for(features.iloc[train_index], CATEGORICAL_COLUMNS, name),
+                    log_hours[train_index],
+                )
+                predicted_log = model.predict(
+                    _features_for(features.iloc[valid_index], CATEGORICAL_COLUMNS, name)
+                )
             fold_scores.append(
                 rmsle(hours[valid_index], from_log_target(predicted_log))
             )
@@ -219,31 +327,43 @@ def train_final_model(
         raise ValueError(f"unknown model: {model_name}")
 
     model = candidates[model_name]
-    if model_name == "catboost":
+    if model_name.startswith("catboost"):
         model.set_params(cat_features=list(CATEGORICAL_COLUMNS))
 
-    model.fit(
-        _features_for(features, CATEGORICAL_COLUMNS, model_name), log_target(target)
-    )
+    if model_name == "ensemble":
+        model.fit(features, log_target(target))
+    else:
+        model.fit(
+            _features_for(features, CATEGORICAL_COLUMNS, model_name), log_target(target)
+        )
     return model
 
 
 def predict_hours(
     model: object, features: pd.DataFrame, model_name: str = "catboost"
 ) -> np.ndarray:
-    predicted_log = model.predict(
-        _features_for(features, CATEGORICAL_COLUMNS, model_name)
-    )
+    if isinstance(model, LogMeanEnsemble):
+        predicted_log = model.predict(features)
+    else:
+        predicted_log = model.predict(
+            _features_for(features, CATEGORICAL_COLUMNS, model_name)
+        )
     return from_log_target(predicted_log)
 
 
-def save_model(model: CatBoostRegressor, path: str | Path) -> None:
-    """Save a CatBoost model"""
-    model.save_model(str(path))
+def save_model(model: object, path: str | Path) -> None:
+    """Save a CatBoost model natively or an ensemble with joblib."""
+    if isinstance(model, LogMeanEnsemble):
+        joblib.dump(model, str(path))
+    else:
+        model.save_model(str(path))
 
 
-def load_model(path: str | Path) -> CatBoostRegressor:
-    """Load a CatBoost model"""
+def load_model(path: str | Path) -> object:
+    """Load a model artifact saved by :func:`save_model`."""
+    if str(path).endswith(".joblib"):
+        return joblib.load(str(path))
+
     model = CatBoostRegressor()
     model.load_model(str(path))
     return model

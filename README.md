@@ -8,7 +8,7 @@ Predicts reviewer-approved hours for a Hack Club project from its git history, c
 
 `prepare_features` drops labels and `project_id`, maps ordered buckets to numbers, converts booleans, and adds commit/code ratios. Then, the training data is transformed using `log1p(hours_spent)` for the RMSLE metric. Predictions use `expm1` and are clipped to `[0.1, 140.7]` for sanity.
 
-The `model.cbm` is a CatBoost model trained on all the data and model selection uses 5-fold CV stratified by `hours_bucket` (aka, CV, which is Cross Validation, gets stratified, which is a fancy way of saying "we make sure each fold has the same distribution of hours buckets"). The model is trained on all rows after CV.
+The `model.joblib` is a serialized model file. Model selection uses 5-fold CV stratified by `hours_bucket` (aka, CV, which is Cross Validation, gets stratified, which is a fancy way of saying "we make sure each fold has the same distribution of hours buckets").
 
 ## Setup
 
@@ -26,7 +26,7 @@ Put the training data at data/train.csv, then:
 uv run python -m geriatric.train
 ```
 
-That prints the CV comparison and rewrites `model.cbm`. Add `--skip-cv` to only refit (as in, retrain) the final model.
+That prints the CV comparison and rewrites `model.joblib`. Add `--skip-cv` to only refit (as in, retrain) the final model.
 
 ## Predict
 

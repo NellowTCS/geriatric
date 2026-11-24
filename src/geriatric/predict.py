@@ -10,7 +10,7 @@ from .models import load_model, predict_hours
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TEST = ROOT / "test.csv"
-DEFAULT_MODEL = ROOT / "model.cbm"
+DEFAULT_MODEL = ROOT / "model.joblib"
 DEFAULT_OUTPUT = ROOT / "predictions.csv"
 
 

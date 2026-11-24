@@ -226,3 +226,4 @@ __marimo__/
 data/train.csv
 predictions.csv
 test.csv
+model.cbm
