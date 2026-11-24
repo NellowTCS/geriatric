@@ -16,6 +16,7 @@ from sklearn.metrics import root_mean_squared_log_error
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from xgboost import XGBRegressor
 
 from .features import CATEGORICAL_COLUMNS
 
@@ -118,6 +119,20 @@ def build_candidates(
             random_state=seed,
             verbosity=-1,
         ),
+        # peak
+        "xgboost": XGBRegressor(
+            objective="reg:squarederror",
+            tree_method="hist",
+            enable_categorical=True,
+            max_depth=6,
+            n_estimators=1200,
+            learning_rate=0.03,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            reg_lambda=5.0,
+            random_state=seed,
+            n_jobs=4,
+        ),
         "catboost": CatBoostRegressor(
             iterations=1200,
             depth=6,
@@ -169,8 +184,22 @@ def build_candidates(
                 (
                     "catboost",
                     CatBoostRegressor(
-                        iterations=1600,
+                        iterations=2400,
                         depth=7,
+                        learning_rate=0.025,
+                        l2_leaf_reg=5.0,
+                        loss_function="RMSE",
+                        random_seed=seed,
+                        thread_count=4,
+                        allow_writing_files=False,
+                        verbose=False,
+                    ),
+                ),
+                (
+                    "catboost",
+                    CatBoostRegressor(
+                        iterations=2000,
+                        depth=6,
                         learning_rate=0.03,
                         l2_leaf_reg=5.0,
                         loss_function="RMSE",
@@ -188,7 +217,7 @@ def build_candidates(
                         learning_rate=0.03,
                         l2_leaf_reg=5.0,
                         loss_function="RMSE",
-                        random_seed=seed + 1,
+                        random_seed=seed,
                         thread_count=4,
                         allow_writing_files=False,
                         verbose=False,
@@ -200,24 +229,28 @@ def build_candidates(
                         iterations=1600,
                         depth=7,
                         learning_rate=0.03,
-                        l2_leaf_reg=5.0,
+                        l2_leaf_reg=15.0,
                         loss_function="RMSE",
-                        random_seed=seed + 2,
+                        random_seed=seed,
                         thread_count=4,
                         allow_writing_files=False,
                         verbose=False,
                     ),
                 ),
                 (
-                    "lightgbm",
-                    LGBMRegressor(
-                        n_estimators=600,
+                    "xgboost",
+                    XGBRegressor(
+                        objective="reg:squarederror",
+                        tree_method="hist",
+                        enable_categorical=True,
+                        max_depth=6,
+                        n_estimators=1200,
                         learning_rate=0.03,
-                        num_leaves=31,
                         subsample=0.8,
                         colsample_bytree=0.8,
+                        reg_lambda=5.0,
                         random_state=seed,
-                        verbosity=-1,
+                        n_jobs=4,
                     ),
                 ),
                 (
@@ -235,7 +268,7 @@ def build_candidates(
                     ),
                 ),
             ],
-            weights=[0.15, 0.15, 0.15, 0.35, 0.20],
+            weights=[0.1125, 0.1125, 0.1125, 0.1125, 0.40, 0.15],
             seed=seed,
         ),
     }
