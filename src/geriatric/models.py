@@ -167,7 +167,7 @@ def build_candidates(
         "ensemble": LogMeanEnsemble(
             [
                 (
-                    "catboost_d7",
+                    "catboost",
                     CatBoostRegressor(
                         iterations=1600,
                         depth=7,
@@ -181,15 +181,28 @@ def build_candidates(
                     ),
                 ),
                 (
-                    "catboost_reg",
+                    "catboost",
                     CatBoostRegressor(
-                        iterations=1800,
-                        depth=6,
-                        learning_rate=0.04,
-                        l2_leaf_reg=12.0,
-                        random_strength=1.0,
+                        iterations=1600,
+                        depth=7,
+                        learning_rate=0.03,
+                        l2_leaf_reg=5.0,
                         loss_function="RMSE",
-                        random_seed=seed,
+                        random_seed=seed + 1,
+                        thread_count=4,
+                        allow_writing_files=False,
+                        verbose=False,
+                    ),
+                ),
+                (
+                    "catboost",
+                    CatBoostRegressor(
+                        iterations=1600,
+                        depth=7,
+                        learning_rate=0.03,
+                        l2_leaf_reg=5.0,
+                        loss_function="RMSE",
+                        random_seed=seed + 2,
                         thread_count=4,
                         allow_writing_files=False,
                         verbose=False,
@@ -207,10 +220,26 @@ def build_candidates(
                         verbosity=-1,
                     ),
                 ),
+                (
+                    "ridge",
+                    Pipeline(
+                        [
+                            (
+                                "prepare",
+                                _sklearn_preprocessor(
+                                    feature_columns, categoricals, scale=True
+                                ),
+                            ),
+                            ("model", Ridge(alpha=10.0)),
+                        ]
+                    ),
+                ),
             ],
+            weights=[0.15, 0.15, 0.15, 0.35, 0.20],
             seed=seed,
         ),
     }
+
 
 def _features_for(
     features: pd.DataFrame,
@@ -233,8 +262,14 @@ def _features_for(
 class LogMeanEnsemble:
     """Average log-scale predictions"""
 
-    def __init__(self, members: list[tuple[str, object]], seed: int = 42) -> None:
+    def __init__(
+        self,
+        members: list[tuple[str, object]],
+        weights: list[float] | None = None,
+        seed: int = 42,
+    ) -> None:
         self.members = members
+        self.weights = weights
         self.seed = seed
 
     def fit(self, features: pd.DataFrame, log_y: np.ndarray) -> "LogMeanEnsemble":
@@ -245,11 +280,15 @@ class LogMeanEnsemble:
         return self
 
     def predict(self, features: pd.DataFrame) -> np.ndarray:
-        predictions = [
-            model.predict(_features_for(features, CATEGORICAL_COLUMNS, name))
-            for name, model in self.members
-        ]
-        return np.mean(np.vstack(predictions), axis=0)
+        predictions = np.vstack(
+            [
+                model.predict(_features_for(features, CATEGORICAL_COLUMNS, name))
+                for name, model in self.members
+            ]
+        )
+        if self.weights is None:
+            return np.mean(predictions, axis=0)
+        return np.average(predictions, axis=0, weights=self.weights)
 
 
 def evaluate_models(
@@ -295,7 +334,9 @@ def evaluate_models(
                     model.set_params(cat_features=list(CATEGORICAL_COLUMNS))
 
                 model.fit(
-                    _features_for(features.iloc[train_index], CATEGORICAL_COLUMNS, name),
+                    _features_for(
+                        features.iloc[train_index], CATEGORICAL_COLUMNS, name
+                    ),
                     log_hours[train_index],
                 )
                 predicted_log = model.predict(
