@@ -225,3 +225,4 @@ __marimo__/
 # Training data
 data/
 predictions.csv
+test.csv
