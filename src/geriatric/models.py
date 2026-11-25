@@ -22,6 +22,7 @@ from .features import CATEGORICAL_COLUMNS
 
 MIN_HOURS = 0.1
 MAX_HOURS = 140.7
+SEED_AVERAGE_OFFSETS = (0, 59, 160)
 
 
 def log_target(hours: object) -> np.ndarray:
@@ -323,6 +324,34 @@ class LogMeanEnsemble:
         return np.average(predictions, axis=0, weights=self.weights)
 
 
+# averaging stuff maybe helps.... idk
+class SeedAveragedEnsemble(LogMeanEnsemble):
+
+    def __init__(self, ensembles: list[LogMeanEnsemble], seed: int = 42) -> None:
+        super().__init__([], None, seed)
+        self.ensembles = ensembles
+
+    def predict(self, features: pd.DataFrame) -> np.ndarray:
+        return np.mean(
+            [ensemble.predict(features) for ensemble in self.ensembles], axis=0
+        )
+
+
+def fit_seed_averaged_ensemble(
+    features: pd.DataFrame,
+    target: object,
+    seed: int = 42,
+) -> SeedAveragedEnsemble:
+    logs = log_target(target)
+    ensembles = []
+    for offset in SEED_AVERAGE_OFFSETS:
+        model = build_candidates(list(features.columns), seed=seed + offset)["ensemble"]
+        # vscode shush idc
+        model.fit(features, logs)
+        ensembles.append(model)
+    return SeedAveragedEnsemble(ensembles=ensembles, seed=seed)
+
+
 def evaluate_models(
     features: pd.DataFrame,
     target: object,
@@ -395,6 +424,9 @@ def train_final_model(
     model_name: str = "catboost",
     seed: int = 42,
 ) -> object:
+    if model_name == "seed_average":
+        return fit_seed_averaged_ensemble(features, target, seed=seed)
+
     candidates = build_candidates(list(features.columns), seed=seed)
     if model_name not in candidates:
         raise ValueError(f"unknown model: {model_name}")
@@ -425,9 +457,9 @@ def predict_hours(
 
 
 def save_model(model: object, path: str | Path) -> None:
-    """Save a CatBoost model natively or an ensemble with joblib."""
+    """Save a CatBoost model natively or a compressed ensemble with joblib."""
     if isinstance(model, LogMeanEnsemble):
-        joblib.dump(model, str(path))
+        joblib.dump(model, str(path), compress=3)
     else:
         model.save_model(str(path))
 
