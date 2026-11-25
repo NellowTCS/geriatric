@@ -24,6 +24,8 @@ MIN_HOURS = 0.1
 MAX_HOURS = 140.7
 # log is used so that it's clipped
 CAP_LOG = np.log1p(MAX_HOURS)
+# i had to do some weirddd math to find out that these work
+COMBINED_GROUPS = ("team", "missing_groups", "js_site")
 
 JS_FRAMEWORKS = {
     "react",
@@ -442,6 +444,89 @@ class AugmentedClippedEnsemble(LogMeanEnsemble):
         return np.average(predictions, axis=0, weights=self.weights)
 
 
+def fit_combined_ensemble(
+    features: pd.DataFrame,
+    log_y: np.ndarray,
+    seed: int = 42,
+) -> AugmentedClippedEnsemble:
+    """Fit the augmented/clipped ensemble used as each bag member thing"""
+    prepared = augment_features(features, COMBINED_GROUPS)
+    base = build_candidates(list(prepared.columns), seed=seed)["ensemble"]
+    base.fit(prepared, log_y)
+    return AugmentedClippedEnsemble(
+        members=base.members,
+        weights=base.weights,
+        seed=seed,
+        groups=COMBINED_GROUPS,
+        clip=True,
+    )
+
+
+class HybridEnsemble:
+    """Blend one a full combined model with fold-trained (aka bagged) 
+    combined models. This theoretically should work better, but might not..."""
+
+    def __init__(
+        self,
+        full: AugmentedClippedEnsemble | None = None,
+        members: list[AugmentedClippedEnsemble] | None = None,
+        bag_weight: float = 0.5,
+        seed: int = 42,
+        n_splits: int = 5,
+    ) -> None:
+        self.full = full
+        self.members = members or []
+        self.bag_weight = bag_weight
+        self.seed = seed
+        self.n_splits = n_splits
+
+    def fit(
+        self,
+        features: pd.DataFrame,
+        log_y: np.ndarray,
+        strata: object,
+    ) -> "HybridEnsemble":
+        self.full = fit_combined_ensemble(features, log_y, self.seed)
+
+        self.members = []
+        # stratified k fold to make sure it's distributed well
+        splitter = StratifiedKFold(
+            n_splits=self.n_splits, shuffle=True, random_state=self.seed
+        )
+        for train_index, _ in splitter.split(features, np.asarray(strata)):
+            member = fit_combined_ensemble(
+                features.iloc[train_index], log_y[train_index], self.seed
+            )
+            self.members.append(member)
+        return self
+
+    def predict(self, features: pd.DataFrame) -> np.ndarray:
+        if self.full is None or not self.members:
+            raise ValueError("HybridEnsemble must be fitted before prediction")
+        full_prediction = self.full.predict(features)
+        bag_prediction = np.mean(
+            # for loop... is a choice ig for member in self.members but it's faster to do
+            [member.predict(features) for member in self.members], axis=0
+        )
+        return (1 - self.bag_weight) * full_prediction + self.bag_weight * bag_prediction
+
+
+def train_fold_bagged_model(
+    features: pd.DataFrame,
+    target: object,
+    strata: object,
+    seed: int = 42,
+    n_splits: int = 5,
+    bag_weight: float = 0.5,
+) -> HybridEnsemble:
+    model = HybridEnsemble(
+        bag_weight=bag_weight,
+        seed=seed,
+        n_splits=n_splits,
+    )
+    return model.fit(features, log_target(target), strata)
+
+
 def evaluate_models(
     features: pd.DataFrame,
     target: object,
@@ -534,7 +619,7 @@ def train_final_model(
 def predict_hours(
     model: object, features: pd.DataFrame, model_name: str = "catboost"
 ) -> np.ndarray:
-    if isinstance(model, LogMeanEnsemble):
+    if isinstance(model, (LogMeanEnsemble, HybridEnsemble)):
         predicted_log = model.predict(features)
     else:
         predicted_log = model.predict(
@@ -544,9 +629,9 @@ def predict_hours(
 
 
 def save_model(model: object, path: str | Path) -> None:
-    """Save a CatBoost model natively or an ensemble with joblib."""
-    if isinstance(model, LogMeanEnsemble):
-        joblib.dump(model, str(path))
+    """Save a CatBoost model natively or a compressed ensemble with joblib."""
+    if isinstance(model, (LogMeanEnsemble, HybridEnsemble)):
+        joblib.dump(model, str(path), compress=3)
     else:
         model.save_model(str(path))
 

@@ -6,7 +6,12 @@ from pathlib import Path
 import pandas as pd
 
 from .features import LABEL_COLUMNS, prepare_features
-from .models import evaluate_models, save_model, train_final_model
+from .models import (
+    evaluate_models,
+    save_model,
+    train_final_model,
+    train_fold_bagged_model,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "train.csv"
@@ -35,15 +40,16 @@ def main() -> None:
     features, target, strata = load_training_data(args.data)
     print(f"loaded {len(features)} rows and {features.shape[1]} features")
 
-    # just fallback to catboost if no model specified, since it's the best model
-    model_name = args.model or "catboost"
+    model_name = args.model or "fold_bagged"
     if not args.skip_cv:
         scores = evaluate_models(features, target, strata, n_splits=args.splits)
         print(scores.to_string(index=False))
-        model_name = args.model or str(scores.iloc[0]["model"])
-        print(f"best CV model: {model_name}")
+        print(f"selected model: {model_name}")
 
-    model = train_final_model(features, target, model_name=model_name)
+    if model_name == "fold_bagged":
+        model = train_fold_bagged_model(features, target, strata)
+    else:
+        model = train_final_model(features, target, model_name=model_name)
     save_model(model, args.output)
     print(f"saved {args.output}")
 
