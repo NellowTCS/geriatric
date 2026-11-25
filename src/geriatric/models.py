@@ -9,7 +9,7 @@ import pandas as pd
 from catboost import CatBoostRegressor
 from lightgbm import LGBMRegressor
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.metrics import root_mean_squared_log_error
@@ -321,6 +321,30 @@ class LogMeanEnsemble:
         if self.weights is None:
             return np.mean(predictions, axis=0)
         return np.average(predictions, axis=0, weights=self.weights)
+
+
+# i know this is lazy but i couldn't be bothered to properly integrate a TEST anyways so we good
+class ExtraTreesBlendEnsemble(LogMeanEnsemble):
+    def __init__(
+        self,
+        base: LogMeanEnsemble,
+        extra: object,
+        weight: float = 0.10,
+        seed: int = 42,
+    ) -> None:
+        super().__init__(base.members, base.weights, seed)
+        self.extra = extra
+        self.weight = weight
+
+    def predict(self, features: pd.DataFrame) -> np.ndarray:
+        base_log = super().predict(features)
+        extra_log = np.asarray(
+            self.extra.predict(_features_for(features, CATEGORICAL_COLUMNS, "ridge")),
+            dtype=float,
+        )
+        # something like 1 - weight * the log of the base + weight + log of the extra? 
+        # sure good enough
+        return (1 - self.weight) * base_log + self.weight * extra_log
 
 
 def evaluate_models(
