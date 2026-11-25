@@ -6,7 +6,9 @@ Predicts reviewer-approved hours for a Hack Club project from its git history, c
 
 ## How it works
 
-More testing so i'm not even bothering to update this, not like it'll be better or anything....
+`prepare_features` drops labels and `project_id`, maps ordered buckets to numbers, converts booleans, and adds commit/code ratios. Then, the training data is transformed using `log1p(hours_spent)` for the RMSLE metric. Predictions use `expm1` and are clipped to `[0.1, 140.7]` for sanity.
+
+The `model.joblib` is a serialized model file. Model selection uses 5-fold CV stratified by `hours_bucket` (aka, CV, which is Cross Validation, gets stratified, which is a fancy way of saying "we make sure each fold has the same distribution of hours buckets").
 
 ## Setup
 
