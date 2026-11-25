@@ -22,6 +22,7 @@ from .features import CATEGORICAL_COLUMNS
 
 MIN_HOURS = 0.1
 MAX_HOURS = 140.7
+ENSEMBLE_WEIGHTS = [0.09, 0.09, 0.09, 0.09, 0.49, 0.15]
 
 
 def log_target(hours: object) -> np.ndarray:
@@ -267,7 +268,7 @@ def build_candidates(
                     ),
                 ),
             ],
-            weights=[0.1125, 0.1125, 0.1125, 0.1125, 0.40, 0.15],
+            weights=list(ENSEMBLE_WEIGHTS),
             seed=seed,
         ),
     }

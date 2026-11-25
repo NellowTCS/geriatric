@@ -35,13 +35,13 @@ def main() -> None:
     features, target, strata = load_training_data(args.data)
     print(f"loaded {len(features)} rows and {features.shape[1]} features")
 
-    # just fallback to catboost if no model specified, since it's the best model
-    model_name = args.model or "catboost"
+    model_name = args.model or "ensemble"
     if not args.skip_cv:
         scores = evaluate_models(features, target, strata, n_splits=args.splits)
         print(scores.to_string(index=False))
-        model_name = args.model or str(scores.iloc[0]["model"])
-        print(f"best CV model: {model_name}")
+        if args.model is None and scores.iloc[0]["model"] == "ensemble":
+            model_name = "ensemble"
+        print(f"selected model: {model_name}")
 
     model = train_final_model(features, target, model_name=model_name)
     save_model(model, args.output)
