@@ -6,9 +6,9 @@ Predicts reviewer-approved hours for a Hack Club project from its git history, c
 
 ## How it works
 
-`prepare_features` drops labels and `project_id`, maps ordered buckets to numbers, converts booleans, and adds commit/code ratios. `AugementedClippedEnsemble` in `src/geriatric/models.py` adds team, missing-column-count, and JS-site features, clips member log predictions to `[0, log1p(140.7)]`, then averages them. Training uses `log1p(hours_spent)`; predictions use `expm1` and are clipped to `[0.1, 140.7]`.
+`prepare_features` drops labels and `project_id`, maps ordered buckets to numbers, converts booleans, and adds commit/code ratios. Then, the training data is transformed using `log1p(hours_spent)` for the RMSLE metric. Predictions use `expm1` and are clipped to `[0.1, 140.7]` for sanity.
 
-The `model.joblib` is a serialized `AugmentedClippedEnsemble`. Model selection uses 5-fold CV stratified by `hours_bucket` (aka, CV, which is Cross Validation, gets stratified, which is a fancy way of saying "we make sure each fold has the same distribution of hours buckets").
+The `model.joblib` is a serialized model file. Model selection uses 5-fold CV stratified by `hours_bucket` (aka, CV, which is Cross Validation, gets stratified, which is a fancy way of saying "we make sure each fold has the same distribution of hours buckets").
 
 ## Setup
 

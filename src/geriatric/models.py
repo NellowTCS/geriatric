@@ -22,75 +22,6 @@ from .features import CATEGORICAL_COLUMNS
 
 MIN_HOURS = 0.1
 MAX_HOURS = 140.7
-# log is used so that it's clipped
-CAP_LOG = np.log1p(MAX_HOURS)
-
-JS_FRAMEWORKS = {
-    "react",
-    "react-native",
-    "nextjs",
-    "sveltekit",
-    "astro",
-    "threejs",
-}
-
-GIT_COLUMNS = [
-    "num_commits",
-    "active_commit_days",
-    "project_span_days",
-    "commit_cadence",
-    "pct_commits_weekend",
-    "pct_commits_late_night",
-    "lines_added_total",
-    "lines_deleted_total",
-    "churn_ratio",
-    "median_lines_per_commit",
-    "max_lines_in_one_commit",
-    "pct_code_in_first_commit",
-    "num_commit_authors",
-    "avg_commit_msg_length",
-    "pct_generic_commit_msgs",
-    "num_branches",
-    "num_merge_commits",
-]
-
-SITE_COLUMNS = [
-    "url_is_live",
-    "hosting_type",
-    "page_weight_kb",
-    "num_js_files_loaded",
-    "num_internal_pages",
-    "is_mobile_responsive",
-    "has_custom_domain",
-    "load_time_ms",
-]
-
-CODE_COLUMNS = [
-    "lines_of_code",
-    "num_source_files",
-    "num_directories",
-    "max_dir_depth",
-    "num_languages",
-    "primary_language",
-    "pct_primary_language",
-    "num_dependencies",
-    "framework",
-    "uses_game_engine",
-    "has_tests",
-    "num_test_files",
-    "has_ci_config",
-    "has_dockerfile",
-    "has_backend",
-    "has_database",
-    "avg_file_length",
-    "comment_line_ratio",
-    "num_image_files",
-    "num_audio_files",
-    "num_3d_model_files",
-    "num_font_files",
-    "asset_size_mb",
-    "has_custom_art",
-]
 
 
 def log_target(hours: object) -> np.ndarray:
@@ -387,56 +318,6 @@ class LogMeanEnsemble:
                 for name, model in self.members
             ]
         )
-        if self.weights is None:
-            return np.mean(predictions, axis=0)
-        return np.average(predictions, axis=0, weights=self.weights)
-
-
-def augment_features(
-    features: pd.DataFrame, groups: tuple[str, ...]
-) -> pd.DataFrame:
-    out = features.copy()
-    if "team" in groups:
-        authors = out["num_commit_authors"].replace(0, np.nan)
-        out["solo"] = (out["num_commit_authors"] == 1).astype(float)
-        out["lines_per_author"] = out["lines_added_total"] / authors
-        out["active_days_per_author"] = out["active_commit_days"] / authors
-    if "missing_groups" in groups:
-        out["n_missing_git"] = out[GIT_COLUMNS].isna().sum(axis=1).astype(float)
-        out["n_missing_site"] = out[SITE_COLUMNS].isna().sum(axis=1).astype(float)
-        out["n_missing_code"] = out[CODE_COLUMNS].isna().sum(axis=1).astype(float)
-    if "js_site" in groups:
-        js = out["framework"].isin(JS_FRAMEWORKS)
-        for column in ("page_weight_kb", "num_js_files_loaded", "num_internal_pages"):
-            out.loc[js, column] = np.nan
-    return out
-
-
-class AugmentedClippedEnsemble(LogMeanEnsemble):
-    def __init__(
-        self,
-        members: list[tuple[str, object]],
-        weights: list[float] | None,
-        seed: int = 42,
-        groups: tuple[str, ...] = (),
-        clip: bool = True,
-    ) -> None:
-        super().__init__(members, weights, seed)
-        self.groups = groups
-        self.clip = clip
-
-    def predict(self, features: pd.DataFrame) -> np.ndarray:
-        """augmented prediction (just a test)"""
-        prepared = augment_features(features, self.groups)
-        predictions = np.vstack(
-            [
-                member.predict(_features_for(prepared, CATEGORICAL_COLUMNS, name))
-                for name, member in self.members
-            ]
-        )
-        # so rather than clipping entirely, we could just clip predictions!
-        if self.clip:
-            predictions = np.clip(predictions, 0.0, CAP_LOG)
         if self.weights is None:
             return np.mean(predictions, axis=0)
         return np.average(predictions, axis=0, weights=self.weights)
